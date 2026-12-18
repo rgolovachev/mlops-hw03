@@ -1,0 +1,46 @@
+name: nimbus-hw3
+x-service: &service
+  image: nimbus-hw3:1
+  pull_policy: never
+  env_file: .env
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  domain:
+    <<: *service
+    command: uvicorn domain:app --host 0.0.0.0 --port 8001
+  agent:
+    <<: *service
+    build: .
+    environment:
+      CONFIG: ${CONFIG:-baseline}
+      LLM_URL: ${LLM_URL:-http://host.docker.internal:18765/v1}
+    volumes:
+      - ./reports:/app/reports
+    command: uvicorn app:app --host 0.0.0.0 --port 8000
+    ports:
+      - "127.0.0.1:18073:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  traces:
+    <<: *service
+    command: uvicorn viewer:app --host 0.0.0.0 --port 8002
+    ports:
+      - "127.0.0.1:18074:8002"
+volumes:
+  pgdata:
